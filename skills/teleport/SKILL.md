@@ -36,7 +36,7 @@ This session's id: `${CLAUDE_SESSION_ID}`. If that is not a UUID, take the id fr
      [--keys a,b] [--sandbox ID] [--standby] [--claude-token-file F] [--repo owner/name@branch ...]
    ```
 
-   `--help` lists the rest (`--template`, `--max-spend-usd`, default 5, `--secrets-dir`, `--no-skills`, `--no-github`).
+   If the user keeps secrets in a folder of their own (a credentials or tokens folder), pass it with `--secrets-dir DIR`: every value in it, subfolders included, is stripped from the copies and nothing in it is sent. `--help` lists the rest (`--template`, `--max-spend-usd`, default 5, `--no-skills`, `--no-github`).
 4. **Read the output before you say anything.** With a Claude token these three lines must be there: `measurement on the list: True`, `checksum matches: True`, `box session answered: True`. If one is missing, say which and what the script printed, and do not call the session moved. A line starting `STOP:` is the reason and the fix.
 5. **Report**, short: box id, workspace, when it ends, the spend cap, how many secrets were stripped (counts only), the keys placed (names, never values), what did not travel, and how to talk to it. **End with the link**: the `LINK` line, then the Claude app line if there is one.
 6. **After a takeover, stand down.** Do no more work on the moved task here. Delete nothing the user did not ask you to.
@@ -52,7 +52,7 @@ Travels by default: the session log, this project's memory folder, `~/.claude/sk
 
 Does not travel: uncommitted files and local clones, every key and credential not named in `--keys` (nothing from `~/.ssh` or any credentials folder unless named), cloud logins, scheduled loops, watchers and background agents, subagent transcripts.
 
-Check after a run: `ctcli sandbox exec ID -- bash -lc 'ls -la /workspace/home/.ssh /workspace/home/keys 2>&1'` lists only the keys that were named.
+Check after a run: `ctcli sandbox exec ID -- bash -lc 'ls -la /workspace/home/.ssh /workspace/home/keys 2>&1; for f in /workspace/home/.ssh/* /workspace/home/keys/*; do [ -e "$f" ] && stat -L -c "%a %n" "$f"; done'` lists only the keys that were named, each 600 (`ls` alone shows the link, 777).
 
 ## Limits
 

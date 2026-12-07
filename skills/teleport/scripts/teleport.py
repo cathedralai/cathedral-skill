@@ -18,7 +18,7 @@ import argparse, glob, gzip, hashlib, io, json, os, re, shlex, shutil, socket, s
 import urllib.error, urllib.request, uuid
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-PROFILE = os.path.expanduser("~/.config/cathedral/ctcli.json")
+PROFILE = os.path.expanduser(os.environ.get("CTCLI_CONFIG", "~/.config/cathedral/ctcli.json"))
 SIGNED_LIST = "https://cathedral.computer/approved-measurements.signed.json"
 MIN_CTCLI = (0, 6, 1)
 MAX_LIFETIME = 82800      # create refuses more; extend can add up to 24 h from creation, never past it
@@ -193,9 +193,8 @@ def secret_values(files, dirs, token_text):
     values = {}
     paths = [os.path.expanduser(f) for f in files]
     for d in dirs:
-        d = os.path.expanduser(d)
-        if os.path.isdir(d):
-            paths += [os.path.join(d, n) for n in os.listdir(d)]
+        for root, _, names in os.walk(os.path.expanduser(d)):
+            paths += [os.path.join(root, n) for n in names]
     for path in paths:
         try:
             st = os.lstat(path)
@@ -215,10 +214,9 @@ def secret_values(files, dirs, token_text):
     for k, v in os.environ.items():
         if SECRET_ENV.search(k) and looks_like_a_secret(v.strip()):
             values.setdefault(v.strip().encode(), "environment " + k)
-    try:
-        values.setdefault(json.load(open(PROFILE))["auth"]["api_key"].encode(), "ctcli profile")
-    except (OSError, KeyError, ValueError, TypeError):
-        pass
+    for key in (os.environ.get("CTCLI_API_KEY"), profile_auth().get("api_key")):
+        if key and len(key) >= 20:
+            values.setdefault(key.encode(), "ctcli key")
     tok = subprocess.run(["gh", "auth", "token"], capture_output=True, text=True).stdout.strip() if shutil.which("gh") else ""
     if len(tok) >= 20:
         values.setdefault(tok.encode(), "gh auth token")
@@ -271,17 +269,29 @@ class Scrubber:
         return digest.hexdigest()
 
 
-def pack_folder(local_dir, out_tgz, scrub):
-    """tar.gz of a folder with key-like files left out and text files scrubbed. Returns (files, left out names)."""
-    n, left_out = 0, []
+def pack_folder(local_dir, out_tgz, scrub, private_dirs=()):
+    """tar.gz of a folder with key-like files left out and text files scrubbed. Returns (files, left out names).
+    Links are followed (a skill can be a link to another folder), but never into ~/.ssh or a secrets folder,
+    and never into a folder already packed (a link loop)."""
+    n, left_out, seen = 0, [], set()
+    private = [os.path.realpath(os.path.expanduser(d)) for d in ("~/.ssh", "~/.gnupg", "~/.aws", *private_dirs)]
+
+    def is_private(p):
+        rp = os.path.realpath(p)
+        return any(rp == d or rp.startswith(d + os.sep) for d in private)
     fd = os.open(out_tgz, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "wb") as raw, tarfile.open(fileobj=raw, mode="w:gz") as tar:
         for root, dirs, files in os.walk(local_dir, followlinks=True):  # a skill can be a link to another folder
-            dirs[:] = [d for d in dirs if d not in SKIP_DIRS]
+            real = os.path.realpath(root)
+            if real in seen:
+                dirs[:] = []
+                continue
+            seen.add(real)
+            dirs[:] = [d for d in dirs if d not in SKIP_DIRS and not is_private(os.path.join(root, d))]
             for f in files:
                 p = os.path.join(root, f)
                 rel = os.path.relpath(p, local_dir)
-                if NEVER_SEND.search(f):
+                if NEVER_SEND.search(f) or is_private(p):
                     left_out.append(rel)
                     continue
                 try:
@@ -299,10 +309,25 @@ def pack_folder(local_dir, out_tgz, scrub):
 
 # ---------------------------------------------------------------------------------------------- Cathedral
 
+def profile_auth():
+    """The saved ctcli sign-in, found the way ctcli finds it (CTCLI_CONFIG, else the default file)."""
+    try:
+        return json.load(open(PROFILE)).get("auth") or {}
+    except (OSError, ValueError, AttributeError):
+        return {}
+
+
+def signed_in():
+    return bool(os.environ.get("CTCLI_API_KEY") or profile_auth().get("api_key"))
+
+
 class Api:
     def __init__(self):
-        auth = json.load(open(PROFILE))["auth"]
-        self.base, self.key = (auth.get("api_base") or "https://cathedral.computer").rstrip("/"), auth["api_key"]
+        auth = profile_auth()
+        self.base = (os.environ.get("CTCLI_API_BASE") or auth.get("api_base") or "https://cathedral.computer").rstrip("/")
+        self.key = os.environ.get("CTCLI_API_KEY") or auth.get("api_key") or ""
+        if not self.key:
+            die("ctcli is not signed in. Run: ctcli login")
 
     def call(self, method, path, body=None):
         req = urllib.request.Request(self.base + path, method=method,
@@ -332,11 +357,12 @@ def sh(sid, script, timeout=45):
     """A short command is sealed to the guest and stops at 45 s. A longer one must be sent unsealed,
     so a long command never carries content, only names of files already in the box."""
     if timeout <= 45:
-        out = ctcli("sandbox", "exec", sid, "--", "bash", "-lc", script, timeout=200)[1]
+        rc, out = ctcli("sandbox", "exec", sid, "--", "bash", "-lc", script, timeout=200)
     else:
-        out = ctcli("sandbox", "exec", sid, "--unsealed", "--timeout", str(timeout), "--", "bash", "-lc", script,
-                    timeout=timeout + 120)[1]
-    if any(phrase in out for phrase in ROOM_LOST):
+        rc, out = ctcli("sandbox", "exec", sid, "--unsealed", "--timeout", str(timeout), "--", "bash", "-lc", script,
+                        timeout=timeout + 120)
+    # Only ctcli's own failure counts: a session on screen may be talking about these very phrases.
+    if rc != 0 and any(phrase in out for phrase in ROOM_LOST):
         die("the sandbox stopped answering (its hotel may have restarted): " + out.strip().splitlines()[-1][:240]
             + " | Run again without --sandbox to make a new one on the same workspace.")
     return out
@@ -353,7 +379,9 @@ class Sender:
 
     def __init__(self, sid, state, evidence_file, measurement):
         self.sid, self.state = sid, state
-        self.trust = ["--evidence", evidence_file, "--expected-measurement", measurement]
+        # No --expected-measurement: ctcli then checks the guest against Cathedral's signed list itself,
+        # signature included, before every send. Our own check above only stops early.
+        self.trust = ["--evidence", evidence_file]
 
     def upload(self, local, remote_tmp):
         if os.path.getsize(local) > MAX_SEALED_FILE:
@@ -376,9 +404,9 @@ class Sender:
         finally:
             os.remove(tmp)
 
-    def folder(self, local_dir, remote_dir, scrub):
+    def folder(self, local_dir, remote_dir, scrub, private_dirs=()):
         tmp = os.path.join(self.state, ".put.tgz")
-        n, left_out = pack_folder(local_dir, tmp, scrub)
+        n, left_out = pack_folder(local_dir, tmp, scrub, private_dirs)
         try:
             ok = self.upload(tmp, "/work/.put.tgz")
         finally:
@@ -391,7 +419,8 @@ class Sender:
 
 
 def trusted_measurement(evidence):
-    """The guest's measurement, only if it is a whole entry on the signed list (chip ids must not match)."""
+    """An early check: the guest's measurement, only if it is a whole entry on the published list (chip ids must not
+    match). This does not verify the list's signature; ctcli does that on every sealed send and secret."""
     signed = json.loads(urllib.request.urlopen(urllib.request.Request(SIGNED_LIST, headers={"User-Agent": UA}),
                                                timeout=20).read())
     listed = set()
@@ -412,7 +441,7 @@ def trusted_measurement(evidence):
 
 def seal(sid, ev, m, name, value_file):
     rc, out = ctcli("sandbox", "secret", "seal", sid, "--evidence", ev, "--name", name, "--value-file", value_file,
-                    "--expected-measurement", m, "--send")
+                    "--send")
     return rc == 0 and "/run/secrets" in out
 
 
@@ -463,6 +492,8 @@ def main():
         die("workspace name: lower case letters, digits and dashes only, 2 to 41 characters")
     if a.session_id and not re.fullmatch(UUID, a.session_id):
         die("--session-id must be a session UUID")
+    if a.sandbox and not re.fullmatch(UUID, a.sandbox):
+        die("--sandbox must be a sandbox UUID")
     mode = "standby" if a.standby else "takeover"
 
     # 0. Preflight and the list of what travels.
@@ -472,7 +503,7 @@ def main():
         die("ctcli is not installed. Install it: curl -fsSL https://cathedral.computer/install.sh | sh")
     if tuple(map(int, mv.groups())) < MIN_CTCLI:
         die(f"ctcli {mv.group(0)} is too old. Install the current one: curl -fsSL https://cathedral.computer/install.sh | sh")
-    if not os.path.exists(PROFILE) and not a.dry_run:
+    if not signed_in() and not a.dry_run:
         die("ctcli is not signed in. Run: ctcli login")
     token_text = ""
     if a.claude_token_file:
@@ -497,6 +528,9 @@ def main():
         t, _, p = repo_status(os.path.dirname(d))
         if t and p:
             dirty.append(f"{t}: " + ", ".join(p))
+    for r in repos:
+        if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+(@[A-Za-z0-9_./-]+)?", r):
+            die(f"--repo {r}: expected owner/name or owner/name@branch")
     if repos and not gh_ok:
         die("gh is not signed in, so repos cannot be cloned in the box. Run: gh auth login (or leave out --repo)")
 
@@ -588,7 +622,8 @@ def main():
         if old_home != HOME else ""
     if old_slug and old_slug != SLUG:
         links += f"ln -sfn {SLUG} {HOME}/.claude/projects/{shlex.quote(old_slug)}; "
-    sh(sid, f"id {USER} >/dev/null 2>&1 || useradd -o -u 1000 -d {HOME} -s /bin/bash {USER}; "
+    sh(sid, f"id {USER} >/dev/null 2>&1 || {{ getent passwd 1000 >/dev/null && useradd -d {HOME} -s /bin/bash {USER} "
+            f"|| useradd -u 1000 -d {HOME} -s /bin/bash {USER}; }}; "
             f"mkdir -p {HOME}/src {HOME}/.claude/projects/{SLUG}; {links}"
             f"chown -R {USER}: {HOME}/src {HOME}/.claude; chown {USER}: {HOME}")
 
@@ -628,11 +663,11 @@ def main():
         die("a file did not arrive")
     left_out_all = []
     if memory and os.path.isdir(memory):
-        n, lo = send.folder(memory, f"{HOME}/.claude/projects/{SLUG}/memory", scrub)
+        n, lo = send.folder(memory, f"{HOME}/.claude/projects/{SLUG}/memory", scrub, a.secrets_dir)
         left_out_all += ["memory/" + x for x in lo]
         say(f"memory: {n} files")
     if os.path.isdir(skills) and not a.no_skills:
-        n, lo = send.folder(skills, f"{HOME}/.claude/skills", scrub)
+        n, lo = send.folder(skills, f"{HOME}/.claude/skills", scrub, a.secrets_dir)
         left_out_all += ["skills/" + x for x in lo]
         say(f"skills: {n} files")
     if left_out_all:
@@ -683,9 +718,12 @@ def main():
         if tok:
             tmp = private_tmp(state, tok)
             try:
-                say("GitHub token sealed:", seal(sid, ev, m, "github_token", tmp))
+                okg = seal(sid, ev, m, "github_token", tmp)
             finally:
                 os.remove(tmp)
+            say("GitHub token sealed:", okg)
+            if not okg:
+                die("sealing the GitHub token failed (run again with --no-github to go without it)")
         del tok
     placed = []
     for k in keys:
@@ -705,17 +743,17 @@ def main():
     # 8. Repos under ~/src (a clone can take longer than 45 s).
     for r in repos:
         name, _, branch = r.partition("@")
-        short = name.split("/")[-1]
+        short = shlex.quote("src/" + name.split("/")[-1])
         flag = f"-- --branch {shlex.quote(branch)}" if branch else ""
-        got = as_user(sid, f"test -d src/{short}/.git && (cd src/{short} && git fetch -q origin && echo fetched) || "
-                           f"gh repo clone {shlex.quote(name)} src/{short} {flag} && echo cloned", timeout=600)
+        got = as_user(sid, f"if test -d {short}/.git; then cd {short} && git fetch -q origin && echo fetched; "
+                           f"else gh repo clone {shlex.quote(name)} {short} {flag} && echo cloned; fi", timeout=600)
         say(f"repo {r}:", (got.splitlines() or ["?"])[-1][:80])
 
     # 9. Claude Code in tmux, as the user. With a log it resumes the same session.
     console = f"{api.base}/console/?sandbox={sid}&tab=shell"
-    signed_in = "yes" in sh(sid, f"test -s {HOME}/.claude/.credentials.json && echo yes || echo no")
+    box_signed_in = "yes" in sh(sid, f"test -s {HOME}/.claude/.credentials.json && echo yes || echo no")
     answered, app_link = False, ""
-    if token_text or signed_in:
+    if token_text or box_signed_in:
         sh(sid, f"su {USER} -c 'tmux kill-session -t claude' 2>/dev/null; su {USER} -c 'bash {HOME}/start-tmux.sh' | tail -1")
         pane, deadline = "", time.time() + a.wait
         while time.time() < deadline:
@@ -742,13 +780,13 @@ def main():
     say(f"in the Shell tab:  su {USER} -c 'tmux attach -t claude'   (detach: Ctrl-b then d)")
     if app_link:
         say("Claude app:", app_link)
-    elif token_text or signed_in:
+    elif token_text or box_signed_in:
         say(f"Claude app: sign in once for this workspace: bash {HERE}/sign-in.sh {sid}")
     else:
         say(f"start it:    bash {HERE}/sign-in.sh {sid}   (signs the box in to Claude, then starts the session)")
     say("The Shell tab is a real terminal but it is not sealed: what you type there passes Cathedral's API as plain text.")
     say(f"LINK {console}")
-    return 0 if (answered or not (token_text or signed_in)) else 2
+    return 0 if (answered or not (token_text or box_signed_in)) else 2
 
 
 if __name__ == "__main__":
