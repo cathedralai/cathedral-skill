@@ -19,6 +19,17 @@ Claude Code (one project): put the file at `.claude/skills/cathedral/SKILL.md` i
 
 Any other agent: point it at https://cathedral.computer/skill.md, or paste the file into its instructions.
 
+## Teleport
+
+[`skills/teleport/`](skills/teleport/SKILL.md) moves a Claude Code setup onto a live sealed sandbox and gives a link back: the session log, memory, skills, CLAUDE.md files and pushed repos travel; keys travel only when named with `--keys`, each sealed on its own. The box runs Claude Code with your own Claude account. Needs `ctcli` (signed in), `claude`, Python 3.9+, and `gh` for repos.
+
+```sh
+git clone --depth 1 https://github.com/cathedralai/cathedral-skill /tmp/cathedral-skill
+mkdir -p ~/.claude/skills && cp -r /tmp/cathedral-skill/skills/teleport ~/.claude/skills/
+```
+
+Then in Claude Code: `/teleport my-workspace`.
+
 ## Price
 
 $0.0025 per GiB-hour of memory at every size ($0.01 an hour for 2 vCPU and 4 GiB), billed by the second. Live prices: https://cathedral.computer/v1/profiles
