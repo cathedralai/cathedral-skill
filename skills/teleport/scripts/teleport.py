@@ -27,7 +27,7 @@ MAX_KEY_FILE = 64 << 10
 HOME = "/workspace/home"  # the box user's home; its Claude project folder is the slug below
 SLUG = "-workspace-home"
 USER = "agent"
-KEYS_DIR = "/run/teleport-keys"  # memory only: keys are gone when the sandbox ends, never on the workspace disk
+KEYS_DIR = "/dev/shm/teleport-keys"  # tmpfs, memory only (checked on sealed-2x4, ctcli 0.6.6): never on a disk
 MARKER = "TELEPORT OK"
 UA = "cathedral-teleport/1"
 

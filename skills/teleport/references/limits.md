@@ -19,7 +19,7 @@ Checked with ctcli 0.6.6 on the shared sealed pool. Recheck before you rely on a
 
 - In transit: a sealed upload, exec or secret is encrypted on your machine to a key in the checked guest. The API, edge and broker see sizes and timing.
 - In use: guest memory is encrypted by the AMD chip (SEV-SNP).
-- At rest: a workspace is on an encrypted disk whose key is made inside the guest. Keys sent with `--keys` are kept in memory (`/run/teleport-keys`), not on that disk.
+- At rest: a workspace is on an encrypted disk whose key is made inside the guest. Keys sent with `--keys` are kept in memory (`/dev/shm/teleport-keys`, a memory filesystem), not on that disk.
 - `--unsealed` commands (the tool install, long unpacks) carry no content of yours, only names of files already in the box.
 - Not covered: Cathedral's API and broker can send commands of their own into a room (each one shows in the guest receipt chain), and Cathedral builds the guest image. So the box is protected from the host and the network path, not from Cathedral as operator. Full list: https://cathedral.computer/docs/sandboxes/what-cathedral-can-see/
 
