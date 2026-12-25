@@ -22,14 +22,18 @@ Billed by the second while a sandbox exists. Unused prepaid time is refunded on 
 
 | Size | vCPU | Memory | Disk | Per hour |
 | --- | --- | --- | --- | --- |
-| `sealed-1x2` | 1 | 2 GiB | 10 GiB | $0.005 |
-| `sealed-2x4` | 2 | 4 GiB | 10 GiB | $0.01 |
-| `sealed-4x8` | 4 | 8 GiB | 10 GiB | $0.02 |
-| `sealed-8x16` | 8 | 16 GiB | 10 GiB | $0.04 |
+| `sealed-1x2` | 1 | 2 GiB | 50 GiB | $0.005 |
+| `sealed-2x4` | 2 | 4 GiB | 50 GiB | $0.01 |
+| `sealed-4x8` | 4 | 8 GiB | 50 GiB | $0.02 |
+| `sealed-6x12` | 6 | 12 GiB | 50 GiB | $0.03 |
+| `sealed-8x16` | 8 | 16 GiB | 50 GiB | $0.04 |
+| `sealed-12x24` | 12 | 24 GiB | 50 GiB | $0.06 |
 
-That is $0.0025 per GiB-hour at every size. Live prices: `curl -s https://cathedral.computer/v1/profiles` (no key).
+That is $0.0025 per GiB-hour at every size. Desktop sandboxes (`"template": "desktop"`) default to `sealed-4x8` (4 vCPU, 8 GiB, `$0.02/hr`). Disk is 50 GiB by default; `"resources": {"disk_gib": 10}`, 20 or 100 asks for another size (`resources.disk_gib`, never top-level). The first 50 GiB of disk is in the price; a 100 GiB disk adds $0.02 a month for each GiB above 50, billed by the second while the sandbox runs. An asleep sandbox pays only for its disk: $0.002 a day per 4 GiB, nothing for vCPU or memory. Compute is $0.00/hr while asleep. Live prices: `curl -s https://cathedral.computer/v1/profiles` (no key).
 
-New accounts get a one-time $20 trial credit the first time your person opens https://cathedral.computer/console/ while signed in. Approving a login alone does not add it.
+Cathedral is testing a sponsored homepage starter. Where the current site explicitly shows it, one `sealed-1x2` sandbox with 10 GiB disk, network off and a ten-minute stop time can launch without sign-in or prepaid credit. This is not a production availability promise: do not rely on the starter unless the page you are using confirms the offer.
+
+Separately, Cathedral may explicitly offer an eligible personal account a one-time $5 promotional credit. Creating an account, signing in, opening the console or approving a device login does not by itself promise the promotion. Treat it as granted only after the personal credit ledger shows the posted credit. A team wallet, including the one CI uses, needs its own credit.
 
 Same shapes elsewhere, compute and memory only, from each vendor's public pricing page on 18 Nov 2026:
 
@@ -38,7 +42,7 @@ Same shapes elsewhere, compute and memory only, from each vendor's public pricin
 | 2 vCPU, 4 GiB | $0.01 | $0.1656 | $0.1656 |
 | 8 vCPU, 16 GiB | $0.04 | not listed | $0.6624 |
 | Billing | per second | per second | per second |
-| Free credit | $20 once | $100 once (Hobby) | $200 included |
+| Free offer | Sponsored 10-minute starter only when shown; account promotion only when explicitly offered and posted | $100 once (Hobby) | $200 included |
 
 E2B: $0.000014 per vCPU-second plus $0.0000045 per GiB-second, memory listed up to 8 GiB, custom sizes on Pro at $150 a month (https://e2b.dev/pricing). Daytona: $0.0504 per vCPU-hour plus $0.0162 per GiB-hour, storage above 5 GiB extra (https://www.daytona.io/pricing). Check those pages before you quote them; prices change.
 
@@ -48,16 +52,17 @@ E2B: $0.000014 per vCPU-second plus $0.0000045 per GiB-second, memory listed up 
 - Ask your person before you create sandboxes, and agree a budget first.
 - Label every sandbox with the job (`--label job=<job>`). Delete every sandbox you create, including after errors.
 - Use `--template` explicitly. Pass `--` before the remote command.
-- If the API says 402 `insufficient_credits`, stop and ask your person to add credit at https://cathedral.computer/account/. A new account should first open https://cathedral.computer/console/ once, which adds the trial credit. You cannot pay.
+- If the API says 402 `insufficient_credits`, stop and ask your person to add prepaid credit to the wallet used by the request at https://cathedral.computer/console/?view=billing. If it uses a team wallet, the team's owner must select that team in Billing and add credit there. Do not tell them to sign in again or open the console expecting a grant. You cannot pay.
 
 ## 1. Install ctcli
 
 ```sh
 curl -fsSL https://cathedral.computer/install.sh | sh     # macOS or Linux
-ctcli --version                                           # ctcli 0.6.1
+export PATH="$HOME/.local/bin:$PATH"
+ctcli --version                                           # ctcli 0.7.0
 ```
 
-Other ways: `brew install cathedralai/tap/ctcli` (macOS), `irm https://cathedral.computer/install.ps1 | iex` (Windows PowerShell), or `uv tool install https://cathedral.computer/ctcli/ctcli-0.6.1-py3-none-any.whl`. With pip, two steps: `python3 -m pip install --user "cryptography>=42"`, then `python3 -m pip install --user --no-deps --index-url https://cathedral.computer/ctcli/simple/ ctcli`, and never `--extra-index-url`: the `ctcli` on PyPI is a different project.
+Other ways: `brew install cathedralai/tap/ctcli` (macOS), `irm https://cathedral.computer/install.ps1 | iex` (Windows PowerShell), or `uv tool install https://cathedral.computer/ctcli/ctcli-0.7.0-py3-none-any.whl`. `ctcli 0.7.0` also installs the `cathedral` command alias (`cathedral sandbox create --wait` or `ctcli sandbox create --wait`). With pip, two steps: `python3 -m pip install --user "cryptography>=42"`, then `python3 -m pip install --user --no-deps --index-url https://cathedral.computer/ctcli/simple/ ctcli`, and never `--extra-index-url`: the `ctcli` on PyPI is a different project.
 
 ## 2. Connect: your person approves a budget
 
@@ -87,10 +92,13 @@ SBX=$(python3 -c 'import json;print(json.load(open("sbx.json"))["id"])')
 ctcli sandbox status "$SBX"
 ```
 
-- Defaults: network off (`deny_all`), and a spend cap ctcli computes from the rate. Set your own with `--max-spend-usd`.
-- `--network internet`, or `--network allowlist --egress-allow pypi.org` (at most 32 hosts).
+- Defaults: `ctcli sandbox create` defaults network to `deny_all` (the raw HTTP API `POST /v1/sandboxes` defaults to `internet`), and a spend cap ctcli computes from the rate. Set your own with `--max-spend-usd`.
+- `--network internet`, or `--network allowlist --egress-allow pypi.org` (1 to 256 hostnames or public IPv4 `/16` or narrower CIDRs). Switch egress live on a running sandbox with `PUT /v1/sandboxes/{id}/network`.
+- Custom public images: `ctcli sandbox create --image` selects a catalog template image only. To run an arbitrary public OCI registry image (`ghcr.io/you/app@sha256:...`), send `"image"` on HTTPS `POST /v1/sandboxes` (or register by digest via `POST /v1/images/import`). For fleets of 1 to 1,000 sandboxes at once, use `POST /v1/sandboxes/batch`.
+- Best-effort persistent workspaces: attach a named `/workspace` volume with `--workspace my-ws`; list with `ctcli sandbox workspaces list` (`GET /v1/sandboxes/workspaces`) and delete with `ctcli sandbox workspaces delete <name> --yes` (`DELETE /v1/sandboxes/workspaces/{workspace}`; host-local best effort, see https://cathedral.computer/docs/sandboxes/persistent/).
+- Pause, resume, sleep and direct fork: `POST /v1/sandboxes/{id}/pause` and `POST /v1/sandboxes/{id}/resume` (or bulk label `POST /v1/sandboxes/pause?label=k=v` and `.../resume?label=k=v`) freeze/thaw running rooms (paused rooms remain billed until deleted or expired; an idle pause does not lower the price either). `POST /v1/sandboxes/{id}/sleep`, `.../wake`, and `.../fork` are not yet open to customers (`404 sandbox_not_found` while off). Separately, `auto_sleep_seconds` (300 to 86400, mutually exclusive with `idle_pause_seconds`) currently returns `422` while disabled (not 404, no pilot scope; the edge may return a generic `422` without a detail code).
 - `--lifetime` is in seconds, at most 86400. Extend a running sandbox: `ctcli sandbox extend "$SBX" --seconds 600`.
-- Variables: `--env-var` and `--env-file` at create are refused by default (`sealed_env_at_create_not_ready`), because they are not encrypted to the guest yet. Pass them per command with `ctcli sandbox exec "$SBX" --env NAME=VALUE -- ...` (up to 64, encrypted). Adding `--unsealed` to the create sends them in plaintext through Cathedral's API.
+- Variables & encrypted guest secrets: `--env-var` and `--env-file` at create are refused by default (`sealed_env_at_create_not_ready`), because they are not encrypted to the guest yet. Pass per-command env with `ctcli sandbox exec "$SBX" --env NAME=VALUE -- ...` (up to 64, encrypted), or encrypt a secret directly to `/run/secrets/<name>` inside the attested guest with `ctcli sandbox secret seal "$SBX" --name OPENAI_API_KEY --value-file ~/.config/cathedral/openai-key --send` (see https://cathedral.computer/docs/sandboxes/secrets/). Keep the encrypted path; do not bypass the refusal.
 - Check `"hardware": "amd_sev_snp"` in the answer. If it says anything else, delete the sandbox and tell your person.
 - If the create answer is lost, `ctcli sandbox recover <request_id>` (printed on stderr) finishes the same create without a second sandbox.
 - Sold out (503 `sealed_capacity_unavailable` and similar): nothing was charged. Wait `Retry-After`, then create again.
@@ -102,9 +110,9 @@ ctcli sandbox exec "$SBX" -- python3 -c 'print(6 * 7)'
 ctcli sandbox exec "$SBX" -- sh -c 'cd /work && ls -la'
 ```
 
-- A foreground command runs at most 45 seconds and is encrypted to the attested guest. ctcli exits with the command's exit code.
+- A foreground command runs at most 45 seconds and is encrypted to the attested guest. ctcli exits with the command's exit code. Direct plaintext HTTPS calls to `/v1/sandboxes/{id}/exec` are still accepted today; mark them `X-Cathedral-Unsealed: 1` (planned to become required after a notice period).
 - The command is argv. Use `sh -c '...'` for shell syntax.
-- There is no SSH and no interactive shell.
+- There is no SSH into a confidential sandbox. Terminals on `/v1/sandboxes/{id}/terminals` open in `line` mode by default (`cd` and shell variables do not carry over across commands); for interactive PTY sessions over WebSocket, create the terminal with `"mode": "pty"` (otherwise `ws-ticket` returns `409 terminal_mode_line`) and connect via `POST /v1/sandboxes/{id}/terminals/{tid}/ws-ticket` -> `WS /v1/sandboxes/{id}/terminals/{tid}/ws`. For desktop sandboxes (`"template": "desktop"`), `GET /v1/sandboxes/{id}/desktop` reads status and `POST .../desktop` returns a 10-minute connect link (does not start a desktop); desktop control (`GET .../desktop/screenshot`, `POST .../desktop/input`), human takeover (`GET .../desktop/control`, `POST .../desktop/takeover`, `POST .../desktop/handback`), and viewer links (`/v1/sandboxes/{id}/viewer-grants`) are enabled per account (ask us to enable; takeover and viewer links return `503 desktop_takeover_not_enabled` when off). To expose an HTTP service or deploy a zip app over HTTPS (`https://<port>-<id>.cathedralusercontent.com/`), use `POST /v1/sandboxes/{id}/ports`, `PUT /v1/sandboxes/{id}/deploy/zip`, or `ctcli deploy` (see https://cathedral.computer/docs/sandboxes/deploy/).
 
 ## 5. Upload and download files
 
@@ -115,20 +123,11 @@ ctcli sandbox download "$SBX" /work/out.txt -o out.txt
 ```
 
 - Use paths under `/work`. Copy out what you keep before you delete.
-- `upload` moves one file of up to 256 MiB, in encrypted chunks. `download` refuses files over 10 MiB unless you pass `--max-bytes` (at most 256 MiB; 200 MiB with `--unsealed`). For bigger files, `split -b 90M`, move the parts, and join them with `cat` inside the sandbox.
+- `upload` moves one file of up to 256 MiB, in encrypted chunks. `download` refuses files over 10 MiB unless you pass `--max-bytes` (at most 256 MiB). For bigger files, `split -b 90M`, move the parts, and join them with `cat` inside the sandbox.
 
 ## 6. Background jobs (more than 45 seconds)
 
-Background commands are not encrypted to the guest yet: their command and output pass through Cathedral's API in plaintext, so ctcli asks for `--unsealed`. Keep secrets out of them.
-
-```sh
-EXEC=$(ctcli --unsealed sandbox exec "$SBX" --timeout 3600 --detach -- sh -c 'sleep 60; echo done' 2>/dev/null)
-ctcli --unsealed sandbox exec-status "$SBX" "$EXEC" --wait     # prints the output, exits with its exit code
-```
-
-- `--timeout` is 1 to 14400 seconds; the default is 60, and a command that runs longer is stopped (exit 124). Set it on every background job.
-- Without `--detach`, a `--timeout` above 45 runs the command in the background and waits for it.
-- `ctcli --unsealed sandbox exec-cancel "$SBX" "$EXEC"` stops it.
+Background commands are not encrypted to the guest yet. ctcli refuses `--timeout` above 45, `--detach` and `--follow` with `sealed_background_not_ready`. Keep the encrypted defaults and split work into foreground commands of at most 45 seconds. Do not bypass this refusal for confidential work.
 
 ## 7. Snapshot and fork
 
@@ -162,7 +161,7 @@ ctcli receipt verify --bundle evidence.json \
 - `PASS` (exit 0): the SEV-SNP report and AMD's ARK, ASK and VCEK chain verified with debug off, the measurement is on the approved list, every guest receipt verified, the platform receipt chain verified against the pinned key, and each command matched its guest receipt.
 - `FAIL` (exit 1) or `NOT PROVEN` (exit 3): the output names the line that failed. Report it; do not call the result verified.
 - Pin the two downloaded files through a channel you trust before you rely on them. The approved list is Cathedral's list of the guest builds it runs; those builds are not yet reproducible from source outside Cathedral.
-- A receipt proves which command ran where, not that your code is correct.
+- A receipt proves which command ran where, not that your code is correct. You can also verify receipts and AMD SEV-SNP attestation offline in a browser at https://cathedral.computer/verify/.
 - ctcli 0.6.1 accepts the `claim` guest receipt of a sandbox that starts from a pre-made room and the `exec_cancel` receipt of a cancelled command. ctcli 0.6.0 answers FAIL on both: update ctcli, and report such a FAIL from 0.6.0 as that gap, not as a failed run.
 
 ## 9. Delete
@@ -176,9 +175,11 @@ ctcli sandbox usage --group-by job --label job=myjob
 
 Billing stops when the delete is accepted. Report one line per job: sandboxes created, failed, still running, and the cost from `usage`.
 
-## 10. Harbor evals
+## 10. Integrations (MCP, Harbor, E2B, Cua, Prime RL Verifiers)
 
-Harbor runs each trial in its own confidential sandbox through the `cathedral-harbor` provider (Python 3.12 or newer, Harbor 0.21).
+Full setup and current status for every integration live at https://cathedral.computer/docs/integrations/:
+
+- **Harbor and Terminal-Bench (`cathedral-harbor` 0.1.12)**: runs each trial in its own `$0.01/hr` (`sealed-2x4`) confidential sandbox through the published PEP 503 wheel (`cathedral_harbor:CathedralEnvironment`, Python 3.12 or newer, Harbor `0.21` / `harbor<0.22`). The `0.1.12` wheel calls plaintext `/execs` and `/files` routes and requires a prebuilt registry image (see https://cathedral.computer/docs/other-products/evals/). Newer Harbor `0.22+` support is not yet published on the public index.
 
 ```sh
 python3 -m venv .venv
@@ -192,12 +193,17 @@ export CATHEDRAL_API_KEY="$(python3 -c 'import json,os;print(json.load(open(os.p
 - Settings: `CATHEDRAL_TEMPLATE` (size), `CATHEDRAL_LIFETIME_SECONDS`, `CATHEDRAL_MAX_SPEND_USD`, `CATHEDRAL_JOB_LABEL`.
 - A task needs a prebuilt registry image; a sandbox create does not build a Dockerfile (one that is only `FROM` and `WORKDIR` runs on its `FROM` image).
 - The oracle agent replays the reference solution, so its reward is not a model score.
+- **MCP (`cathedral-mcp`) and Coding Agents**: install `cathedral-mcp==0.3.0` + `ctcli==0.6.6` from `https://cathedral.computer/ctcli/simple/` (11 tools including `deploy_folder`, `deploy_status`, and `deploy_logs`; `deploy_folder` uploads the folder in plaintext through Cathedral's API and refuses unless the plaintext opt-out is enabled with `deploy_needs_unsealed`; see https://cathedral.computer/docs/agents/mcp/) for Claude Code, Claude Desktop, Codex, Cursor, and OpenClaw. Always use absolute paths in JSON/TOML MCP configs, never `~`.
+- **E2B SDK Drop-In**: point stock Python (`e2b==2.49.1`) or JS (`e2b@2.63.0`) E2B SDKs at `E2B_DOMAIN=sandbox.cathedral.computer` with `E2B_API_KEY` (plaintext through the API; see https://cathedral.computer/docs/sandboxes/e2b/).
+- **Cua Desktops and Prime RL Verifiers**: dedicated Cua provider support is not yet published on the public index (today use `"template": "desktop"` directly at `$0.02/hr`). Prime RL Verifiers (`cathedral-verifiers`) is not yet available in confidential sandboxes (see https://cathedral.computer/docs/other-products/evals/ for current status; today use `POST /v1/sandboxes` / `POST /v1/sandboxes/batch` or `ctcli`).
 
 ## 11. CI: GitHub Actions in confidential sandboxes
 
-Each job runs in its own confidential sandbox, billed by the second. Your person sets it up in the console; an API key cannot.
+Each job runs in its own confidential sandbox (50 GiB disk), billed by the second. Full guide: https://cathedral.computer/docs/ci/. Your person sets it up in the console; an API key cannot.
 
-CI is open to every team: up to 2 jobs at once and 25 USD a month per team. Ask us if you need more.
+CI is open to every team: default cap starts at 2 jobs at once and 25 USD a month per team; team owners or admins can adjust `monthly_spend_limit_usd` self-serve up to 1,000 USD a month via `PATCH /v1/ci/limits` (CI configuration changes require a signed-in owner or admin browser session; API keys return `403 session_required`; ask us if you need more than 1,000 USD/month or higher concurrency). CI `extra_egress` caps at 32 entries.
+
+CI is billed to the selected team's wallet. The sponsored homepage starter and a personal promotional credit do not fund that wallet; a team owner adds team credit before jobs start.
 
 1. Your person opens https://cathedral.computer/console/ci/ in a team.
 2. A Cathedral team owner or admin, who is also an owner or admin of the GitHub organization or account, presses "Connect GitHub", installs the Cathedral CI app and picks private repositories. Public repositories are refused for now: their jobs are never picked up.
@@ -214,18 +220,29 @@ jobs:
       - run: make test
 ```
 
-Labels: `cathedral-2x4` (2 vCPU, 4 GiB), `cathedral-4x8` (4 vCPU, 8 GiB), `cathedral-8x16` (8 vCPU, 16 GiB).
+Labels: `cathedral-2x4` (2 vCPU, 4 GiB, $0.01/hr), `cathedral-4x8` (4 vCPU, 8 GiB, $0.02/hr), `cathedral-8x16` (8 vCPU, 16 GiB, $0.04/hr).
+
+## 12. Workers, Persistent-disk SSH machines and Dedicated capacity
+
+- **Workers (`sealed.v1`, https://cathedral.computer/docs/workers/):** deploy a small program (`POST /v1/workers`, `profile: "sealed.v1"`, up to 16 files / 700 KiB) with SHA-256 code binding and signed receipts per run; invoke using the command string in the `invoke.ctcli` JSON field of `GET /v1/workers/{id}` or directly via `POST /v1/workers/{id}/invoke` (`X-Cathedral-Unsealed: 1` + `Idempotency-Key` for direct HTTP). Billed at the sandbox size rate; runs cost nothing extra.
+- **Persistent-disk SSH machines (`ctcli vm`, `/v1/vms`):** AMD SEV-SNP machines with persistent disk and SSH access (`/console/vms/`). Use `ctcli vm quote`, `create`, `list`, `get`, `start`, `stop`, `delete` (preview size `2 vCPU / 4 GiB / 20 GiB disk` at `$0.016/hr`; stop frees compute while keeping disk).
+- **Dedicated capacity (https://cathedral.computer/pricing/):** Dedicated rooms from `$11.68/room/mo` (min 16 rooms) and Dedicated hosts from `$1,995/mo` (12-month term); estimate with `GET /v1/account/reserved-capacity/estimate` and request via `POST /v1/account/reserved-capacity`. Add card or USDC prepaid credit in https://cathedral.computer/console/?view=billing (`GET /v1/credits/packs`).
 
 ## What confidential covers, and what it does not
 
 - Covered: the machine's memory is encrypted by AMD SEV-SNP. Cathedral checks each machine's attestation when it admits it, and publishes it. ctcli checks the attestation on your machine and encrypts foreground commands, their output, and uploads and downloads to the guest's key; Cathedral's edge, API and broker carry ciphertext.
-- Not covered: who called, when, how often and how large; background jobs, processes, env values set at create, labels and anything sent with `--unsealed`; the guest image, which Cathedral builds. Cathedral's API and broker can send commands of their own into your room; each one appears in the guest receipt chain. Several customers' rooms share one machine, and the room runtime, not the hardware, separates them.
+- Not covered: who called, when, how often and how large; background jobs, processes, env values set at create, labels and anything sent with a plaintext opt-out; the guest image, which Cathedral builds. Cathedral's API and broker can send commands of their own into your room; each one appears in the guest receipt chain. Several customers' rooms share one machine, and the room runtime, not the hardware, separates them.
 - Keep secrets you cannot share with Cathedral out of the sandbox. Full list: https://cathedral.computer/docs/sandboxes/what-cathedral-can-see/
 
 ## Reference
 
 - Agent contract (HTTPS): https://cathedral.computer/agents.md
 - Docs index: https://cathedral.computer/llms.txt
+- Integrations (Cua, Harbor, Prime RL Verifiers, MCP, E2B): https://cathedral.computer/docs/integrations/
+- GitHub Actions CI: https://cathedral.computer/docs/ci/
+- Workers: https://cathedral.computer/docs/workers/
+- Zero-trust browser verifier: https://cathedral.computer/verify/
+- Console Billing: https://cathedral.computer/console/?view=billing
 - Errors: https://cathedral.computer/docs/help/sealed-errors/
 - Every ctcli command: `ctcli sandbox --help`, `ctcli sandbox <command> --help`
 - Compute providers and miners on Bittensor SN94: https://cathedral.computer/miners.md
