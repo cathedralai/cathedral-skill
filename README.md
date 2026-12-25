@@ -1,30 +1,67 @@
-# Cathedral skill
+# Cathedral Skills Pack
 
-An agent skill for [Cathedral](https://cathedral.computer) confidential sandboxes: Linux rooms on AMD SEV-SNP machines, driven from the command line with `ctcli`.
+Agent skills for [Cathedral](https://cathedral.computer) confidential sandboxes: AMD SEV-SNP Linux rooms billed by the second (`$0.01/hr` for 2 vCPU / 4 GiB, 50 GiB disk included), driven from the command line with `ctcli` and verifiable offline with cryptographic receipts.
 
-The skill is one file, [`skills/cathedral/SKILL.md`](skills/cathedral/SKILL.md). The same file is served at https://cathedral.computer/skill.md; its source of truth is `src/skill/SKILL.md` in cathedralai/cathedral-site, and this copy is synced from it.
+## Included skills
 
-It covers: installing ctcli, connecting by device login (your person approves a budget), creating a confidential sandbox, running commands, moving files, background jobs, snapshot and fork, verifying receipts offline, deleting, Harbor evals and CI on GitHub Actions. Every command in it was run on production before it was published.
+| Skill | File | What it does |
+| --- | --- | --- |
+| **`cathedral`** | [`skills/cathedral/SKILL.md`](skills/cathedral/SKILL.md) | Create and drive AMD SEV-SNP confidential sandboxes, run encrypted commands and file transfers, manage workspaces, snapshots, Harbor evals, Workers, and GitHub Actions CI with `ctcli` (synced byte-for-byte with https://cathedral.computer/skill.md). |
+| **`cathedral-qa-swarm`** | [`skills/cathedral-qa-swarm/SKILL.md`](skills/cathedral-qa-swarm/SKILL.md) | Run a 5-pod live "Docs vs Reality" QA swarm on any website, docs site, CLI, REST API, or agent surface inside parallel `$0.01/hr` Cathedral sandboxes, capture 2x visual screenshots, verify receipts offline, clean up every sandbox, and output a prioritized scorecard + patch plan. |
 
-## Install
+## One-command install
 
-Claude Code (personal skills):
+Install **both** skills into Claude Code, Codex, Cursor, and Gemini/Antigravity in one command:
+
+```sh
+for root in \
+  ~/.claude/skills \
+  ~/.agents/skills \
+  ~/.cursor/skills \
+  ~/.gemini/config/skills; do
+  mkdir -p "$root/cathedral" "$root/cathedral-qa-swarm"
+  curl -fsSL https://cathedral.computer/skill.md \
+    -o "$root/cathedral/SKILL.md"
+  curl -fsSL https://raw.githubusercontent.com/cathedralai/cathedral-skill/main/skills/cathedral-qa-swarm/SKILL.md \
+    -o "$root/cathedral-qa-swarm/SKILL.md"
+done
+```
+
+### Install a single skill (Claude Code personal)
+
+Core Cathedral sandbox skill:
 
 ```sh
 mkdir -p ~/.claude/skills/cathedral
 curl -fsSL https://cathedral.computer/skill.md -o ~/.claude/skills/cathedral/SKILL.md
 ```
 
-Claude Code (one project): put the file at `.claude/skills/cathedral/SKILL.md` in the repository.
+Cathedral 5-Pod QA Swarm skill:
 
-Any other agent: point it at https://cathedral.computer/skill.md, or paste the file into its instructions.
+```sh
+mkdir -p ~/.claude/skills/cathedral-qa-swarm
+curl -fsSL https://raw.githubusercontent.com/cathedralai/cathedral-skill/main/skills/cathedral-qa-swarm/SKILL.md \
+  -o ~/.claude/skills/cathedral-qa-swarm/SKILL.md
+```
+
+For a single repository, place the files under `.claude/skills/cathedral/SKILL.md` and `.claude/skills/cathedral-qa-swarm/SKILL.md`.
+
+## Install `ctcli`
+
+```sh
+curl -fsSL https://cathedral.computer/install.sh | sh
+export PATH="$HOME/.local/bin:$PATH"
+ctcli --version
+```
 
 ## Price
 
-$0.0025 per GiB-hour of memory at every size ($0.01 an hour for 2 vCPU and 4 GiB), billed by the second. Live prices: https://cathedral.computer/v1/profiles
+$0.0025 per GiB-hour of memory at every size ($0.01/hr for 2 vCPU / 4 GiB, $0.02/hr for 4 vCPU / 8 GiB, first 50 GiB disk included), billed by the second. Live prices: https://cathedral.computer/v1/profiles
 
 ## More
 
-- Agent contract over HTTPS: https://cathedral.computer/agents.md
+- Full agent guide: https://cathedral.computer/llms.txt
+- Short HTTPS agent contract: https://cathedral.computer/agents.md
 - Docs: https://cathedral.computer/docs/
+- Offline receipt verifier: https://cathedral.computer/verify/
 - What confidential covers: https://cathedral.computer/docs/sandboxes/what-cathedral-can-see/
